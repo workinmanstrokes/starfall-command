@@ -13,7 +13,7 @@ const STUB = mode => `window.__sdkLog=[];window.CrazyGames={SDK:{init:()=>Promis
 
 (async () => {
   await new Promise(r => srv.listen(0, r)); const base = 'http://127.0.0.1:' + srv.address().port + '/index.html';
-  const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ["--autoplay-policy=no-user-gesture-required"] });
   async function open(mode) {
     const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
     await ctx.clock.install();
@@ -45,8 +45,10 @@ const STUB = mode => `window.__sdkLog=[];window.CrazyGames={SDK:{init:()=>Promis
     const before = await st(page);
     await btn(page).click(); await page.clock.runFor(300);
     ok('the match is frozen while the ad plays', (await st(page)).mode === 'paused');
+    ok('game audio is suspended while the ad plays', await T(page, () => audioCtx && audioCtx.state) === 'suspended');
     await page.clock.runFor(1200);
     const after = await st(page);
+    ok('game audio is back after the ad', await T(page, () => audioCtx && audioCtx.state) === 'running');
     ok('a finished ad gives +150 crystals and resumes the match', after.reinforced && after.mode === 'playing' && after.crystals >= before.crystals + 150 && after.crystals < before.crystals + 165, { before, after });
     await page.clock.runFor(500);
     ok('the offer is gone for the rest of the match', !(await btn(page).isVisible()));

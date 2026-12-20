@@ -475,6 +475,9 @@ function ensureAudio(){
   if(!audioCtx){ try{ audioCtx=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
   if(audioCtx && audioCtx.state==="suspended") audioCtx.resume();
 }
+/* CrazyGames: silence while a rewarded ad plays */
+window.addEventListener("portal:adstart",()=>{ if(audioCtx&&audioCtx.state==="running") audioCtx.suspend(); });
+window.addEventListener("portal:adend",()=>{ if(audioCtx&&audioCtx.state==="suspended") audioCtx.resume(); });
 function beep(freq,dur,type,vol,slideTo){
   if(muted||!audioCtx) return;
   const t=audioCtx.currentTime, o=audioCtx.createOscillator(), g=audioCtx.createGain();
