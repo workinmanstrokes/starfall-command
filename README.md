@@ -21,3 +21,11 @@ Workers harvest on their own. Train more from your Command Spire, build pylons b
 
 - `index.html` — the whole game, single file
 - `DESIGN.md` — design notes
+
+## CrazyGames build
+
+`node tools/build-crazygames.mjs` writes `out/starfall-command-crazygames.zip` (index.html at the root, no service worker or manifest) for upload at developer.crazygames.com.
+`portal.js` talks to the CrazyGames SDK v3 only in that build (or with `?portal=crazygames`); everywhere else it does nothing and the game shows no ads.
+The only ad is opt-in: "+150 ◆ (ad)" in the top bar gives 150 crystals once per match, with the match frozen while the ad plays. If the SDK is blocked the offer never appears.
+
+Test: `PW_PATH=<path to playwright-core> CHROME=<path to Chrome or Edge> node tests/portal-check.cjs` (stubbed SDK: no SDK, ad finishes, ad errors).
