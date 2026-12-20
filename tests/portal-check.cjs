@@ -7,9 +7,9 @@ const ROOT = path.join(__dirname, '..');
 const srv = http.createServer((q, r) => { const f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
   fs.readFile(f, (e, b) => { if (e) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': f.endsWith('.js') ? 'text/javascript' : 'text/html' }); r.end(b); }); });
 const results = []; const ok = (name, pass, info) => { results.push(!!pass); console.log((pass ? 'PASS ' : 'FAIL ') + name + (info !== undefined ? '  ' + JSON.stringify(info) : '')); };
-const STUB = mode => `window.__sdkLog=[];window.CrazyGames={SDK:{init:()=>Promise.resolve(),
+const STUB = mode => `window.__sdkLog=[];window.CrazyGames={SDK:{init:${mode === 'slow' ? '()=>new Promise(()=>{})' : '()=>Promise.resolve()'},
   game:{loadingStart(){__sdkLog.push('loadingStart')},loadingStop(){__sdkLog.push('loadingStop')},gameplayStart(){__sdkLog.push('gameplayStart')},gameplayStop(){__sdkLog.push('gameplayStop')}},
-  ad:{requestAd(t,cb){__sdkLog.push('requestAd:'+t);cb.adStarted&&cb.adStarted();setTimeout(()=>${mode === 'error' ? "cb.adError({code:'other'})" : 'cb.adFinished()'},800)}}}};`;
+  ad:{requestAd(t,cb){__sdkLog.push('requestAd:'+t);${mode === 'silent' ? 'return;' : ''}cb.adStarted&&cb.adStarted();setTimeout(()=>${mode === 'error' ? "cb.adError({code:'other'})" : 'cb.adFinished()'},800)}}}};`;
 
 (async () => {
   await new Promise(r => srv.listen(0, r)); const base = 'http://127.0.0.1:' + srv.address().port + '/index.html';
@@ -69,6 +69,26 @@ const STUB = mode => `window.__sdkLog=[];window.CrazyGames={SDK:{init:()=>Promis
     const after = await st(page);
     ok('an ad error gives nothing and the match goes on', !after.reinforced && after.mode === 'playing' && after.crystals < before.crystals + 150, { before, after });
     ok('no page errors (ad error)', errs.length === 0, errs);
+    await ctx.close(); }
+
+  // 6. SDK init never finishes: treated as no SDK (no offer, no SDK calls)
+  { const { ctx, page, errs } = await open('slow');
+    await page.clock.runFor(4000); await start(page); await page.clock.runFor(1500);
+    ok('SDK init never finishes: no reinforcements offer', !(await btn(page).isVisible()));
+    const log = await T(page, () => window.__sdkLog);
+    ok('SDK init never finishes: no calls into the unready SDK', !log.some(n => /^(loading|gameplay|requestAd)/.test(n)), log);
+    ok('no page errors (slow SDK)', errs.length === 0, errs);
+    await ctx.close(); }
+
+  // 7. Ad never answers: after the backstop the match resumes with no reward
+  { const { ctx, page, errs } = await open('silent');
+    await start(page); await page.clock.runFor(1500);
+    const before = await st(page);
+    await btn(page).click(); await page.clock.runFor(11000);
+    const after = await st(page);
+    ok('an ad that never answers gives nothing and the match resumes', !after.reinforced && after.mode === 'playing' && after.crystals < before.crystals + 150, { before, after });
+    ok('game audio is back after an ad that never answers', await T(page, () => audioCtx && audioCtx.state) === 'running');
+    ok('no page errors (silent ad)', errs.length === 0, errs);
     await ctx.close(); }
 
   await browser.close(); srv.close();
