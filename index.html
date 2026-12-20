@@ -32,6 +32,8 @@
   @keyframes pulseRed { from { box-shadow:0 0 0 rgba(255,80,80,0);} to { box-shadow:0 0 12px rgba(255,80,80,.55);} }
   #clock { color:#a9c6ee; font-variant-numeric:tabular-nums; }
   .spacer { flex:1; }
+  #reinfBtn { width:auto; padding:0 8px; font-size:12px; font-weight:700; white-space:nowrap; border-color:#e8b84a; color:#ffe7a8; }
+  #reinfBtn[hidden] { display:none; }
   .iconBtn {
     min-width:46px; min-height:44px; border-radius:10px; border:1px solid #2c5288;
     background:#122540; color:#e8f2ff; font-size:16px; font-weight:800; padding:6px 10px;
@@ -183,6 +185,7 @@
 <div id="app">
   <div id="topbar">
     <div class="res" title="Crystals"><span class="ico">◆</span><span id="resCrystals">0</span></div>
+    <button class="iconBtn" id="reinfBtn" hidden title="Watch an ad for reinforcements" aria-label="Watch an ad for 150 crystals">+150 ◆ (ad)</button>
     <div class="res" id="resSupplyWrap" title="Supply used / cap"><span class="ico">⬢</span><span id="resSupply">0/0</span></div>
     <div class="res" id="clock" title="Battle time">0:00</div>
     <div class="spacer"></div>
@@ -262,6 +265,7 @@
     </div>
   </div>
 </div>
+<script src="portal.js"></script>
 <script>
 "use strict";
 /* ================================================================
@@ -368,7 +372,7 @@ function newGame(diffKey, faction){
     armed:null,             // 'move' | 'attackmove' | null
     stats:{trained:0,lost:0,kills:0,gathered:0,razed:0,waves:0},
     ai:{waveTimer:diff.firstWave, waveNum:0, warned:false, produceT:2, buildT:20, workerT:5},
-    alertCd:{}, supplyWarned:false, result:null,
+    alertCd:{}, supplyWarned:false, result:null, reinforced:false,
   };
   markers = []; shake = 0;
 
@@ -632,7 +636,7 @@ function spawnParticles(x,y,n,color,speed){
 }
 function endGame(playerWon){
   if(G.mode==="ended") return;
-  G.mode="ended"; G.result=playerWon?"victory":"defeat";
+  G.mode="ended"; G.result=playerWon?"victory":"defeat"; if(window.Portal)Portal.gameplay(false);
   const cc=playerWon?findCC(ENEMY):findCC(PLAYER);
   shake=16; sndBoom();
   if(playerWon){ beep(660,0.16,"sine",0.07); setTimeout(()=>beep(880,0.16,"sine",0.07),170); setTimeout(()=>beep(1320,0.3,"sine",0.07),340); }
@@ -1573,6 +1577,7 @@ function updateButtonStates(){
 function updateHUD(force){
   if(!G) return;
   $("resCrystals").textContent=Math.floor(G.crystals);
+  $("reinfBtn").hidden=!(G.mode==="playing"&&!G.reinforced&&window.Portal&&Portal.available());
   const used=supplyUsed(PLAYER), cap=supplyCap(PLAYER);
   $("resSupply").textContent=used+"/"+cap;
   $("resSupplyWrap").classList.toggle("capped",used>=cap);
@@ -1743,7 +1748,7 @@ window.addEventListener("keydown",e=>{
 function startGame(diffKey, faction){
   ensureAudio();
   newGame(diffKey||chosenDiff, faction||chosenFaction);
-  G.mode="playing";
+  G.mode="playing"; if(window.Portal)Portal.gameplay(true);
   $("startOverlay").classList.add("hidden");
   $("pauseOverlay").classList.add("hidden");
   $("endOverlay").classList.add("hidden");
@@ -1752,13 +1757,13 @@ function startGame(diffKey, faction){
 }
 function pauseGame(on){
   if(on&&G.mode==="playing"){
-    G.mode="paused";
+    G.mode="paused"; if(window.Portal)Portal.gameplay(false);
     $("pauseStats").textContent="Time "+fmtTime(G.time)+" · ◆"+Math.floor(G.crystals)+
       " · Army "+G.units.filter(u=>u.team===PLAYER&&!u.dead&&u.type!=="worker").length+
       " · Wave "+(G.ai.waveNum+1)+" in "+fmtTime(Math.max(0,G.ai.waveTimer));
     $("pauseOverlay").classList.remove("hidden");
   } else if(!on&&G.mode==="paused"){
-    G.mode="playing"; $("pauseOverlay").classList.add("hidden");
+    G.mode="playing"; $("pauseOverlay").classList.add("hidden"); if(window.Portal)Portal.gameplay(true);
   }
   sndSelect();
 }
@@ -1789,10 +1794,22 @@ $("pauseBtn").addEventListener("click",()=>{
   if(G.mode==="playing")pauseGame(true); else if(G.mode==="paused")pauseGame(false);
 });
 $("resumeBtn").addEventListener("click",()=>pauseGame(false));
+/* CrazyGames only: opt-in rewarded ad, +150 crystals once per match. The match is frozen while the ad plays. */
+$("reinfBtn").addEventListener("click",()=>{
+  if(!window.Portal||G.mode!=="playing"||G.reinforced||!Portal.available())return;
+  const g=G, btn=$("reinfBtn"); btn.disabled=true; g.mode="paused";
+  Portal.rewarded().then(ok=>{
+    btn.disabled=false;
+    if(g!==G)return;
+    if(g.mode==="paused"&&$("pauseOverlay").classList.contains("hidden"))g.mode="playing";
+    if(ok&&!g.reinforced){ g.crystals+=150; g.reinforced=true; showAlert("Reinforcements: +150 ◆","info"); sndTrain(); }
+    updateHUD(true);
+  });
+});
 $("restartBtn").addEventListener("click",()=>startGame(G.diffKey));
 $("againBtn").addEventListener("click",()=>startGame(G.diffKey));
 function toTitle(){
-  newGame(chosenDiff,chosenFaction); G.mode="menu"; updateTitleFaction();
+  newGame(chosenDiff,chosenFaction); G.mode="menu"; if(window.Portal)Portal.gameplay(false); updateTitleFaction();
   $("pauseOverlay").classList.add("hidden");
   $("endOverlay").classList.add("hidden");
   $("startOverlay").classList.remove("hidden");
@@ -1915,6 +1932,7 @@ G.mode="menu";
 resize();
 centerCameraOn(320,1300);
 requestAnimationFrame(loop);
+if(window.Portal)Portal.loadingFinished();
 </script>
 </body>
 </html>
